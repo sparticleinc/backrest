@@ -25,16 +25,12 @@ jobs:
       - run:
           name: フロントエンドの依存関係インストールと型チェック
           command: |
-            # cimg イメージは root ではない circleci ユーザーで動くが、corepack の shim は
-            # node のある /usr/local/bin（root 所有で、イメージには pnpm が同梱済み）に書き込むため、
-            # sudo を付けないと EACCES: permission denied, unlink '/usr/local/bin/pnpm' になる。
-            # 有効化するのは pnpm の shim だけで、npm/yarn には触れない。
-            sudo corepack enable pnpm
-            corepack prepare pnpm@10 --activate
+            # Node 25 以降は corepack が同梱されないため、npx で pnpm@10 を直接実行する
+            # （sudo も不要で、イメージの Node バージョンに依存しない）。
             cd webui
-            pnpm install --frozen-lockfile
-            pnpm run check
-            pnpm run build
+            npx --yes pnpm@10 install --frozen-lockfile
+            npx --yes pnpm@10 run check
+            npx --yes pnpm@10 run build
       - run:
           name: Go ビルド
           command: |
