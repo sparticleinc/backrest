@@ -39,11 +39,15 @@ fi
 # DAC_OVERRIDE がないため、restic がこれらのキャッシュを削除・変更・新規作成すると permission denied になり、prune が
 # repack 段階で Fatal になる。まだ root のうちに、所有者が正しくないファイルをまとめて戻しておく。
 # 対象は所有者が正しくないファイルだけに絞り、起動のたびにキャッシュ全体（数十 GB になりうる）を走査して変更するのを避ける。
+# /userdata（バックアップフックの dump 出力先）も同じ理由で対象にする: root 実行時代に書かれた dump が残っていると、
+# フックが rm / 上書き / rsync --delete できず、バックアップ全体が中止される。
 CACHE_DIR="${XDG_CACHE_HOME:-/cache}"
-if [ -d "$CACHE_DIR" ]; then
-  find "$CACHE_DIR" \( ! -user "$TARGET_UID" -o ! -group "$TARGET_GID" \) \
-    -exec chown -h "$TARGET_UID:$TARGET_GID" {} +
-fi
+for DIR in "$CACHE_DIR" /userdata; do
+  if [ -d "$DIR" ]; then
+    find "$DIR" \( ! -user "$TARGET_UID" -o ! -group "$TARGET_GID" \) \
+      -exec chown -h "$TARGET_UID:$TARGET_GID" {} +
+  fi
+done
 
 echo "entrypoint: run as ${TARGET_UID}:${TARGET_GID} (owner of /userdata), docker gid ${DOCKER_GID}"
 # マウントされたファイルの一部（license-agent が書く実行時状態など）は、そのコンテナ内に
