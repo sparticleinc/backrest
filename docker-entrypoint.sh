@@ -41,10 +41,17 @@ fi
 # 対象は所有者が正しくないファイルだけに絞り、起動のたびにキャッシュ全体（数十 GB になりうる）を走査して変更するのを避ける。
 # /userdata（バックアップフックの dump 出力先）も同じ理由で対象にする: root 実行時代に書かれた dump が残っていると、
 # フックが rm / 上書き / rsync --delete できず、バックアップ全体が中止される。
+# ただし /userdata/opensearch/snapshots は除外する: ここはフックの dump ではなく、opensearch-node コンテナが
+# 自分の uid（1000）で直接読み書きするスナップショットリポジトリ（ホストの同じディレクトリを /mnt/snapshots として
+# マウントしている）。ここまで chown すると、次回のスナップショットで OpenSearch が既存のディレクトリに書き込めず、
+# AccessDeniedException で HTTP 500 になりバックアップ全体が中止される。backrest 側はこのディレクトリを
+# 読むだけなので（DAC_READ_SEARCH で足りる）、所有者を揃える必要はない。
 CACHE_DIR="${XDG_CACHE_HOME:-/cache}"
+OPENSEARCH_SNAPSHOT_DIR=/userdata/opensearch/snapshots
 for DIR in "$CACHE_DIR" /userdata; do
   if [ -d "$DIR" ]; then
-    find "$DIR" \( ! -user "$TARGET_UID" -o ! -group "$TARGET_GID" \) \
+    find "$DIR" -path "$OPENSEARCH_SNAPSHOT_DIR" -prune -o \
+      \( ! -user "$TARGET_UID" -o ! -group "$TARGET_GID" \) \
       -exec chown -h "$TARGET_UID:$TARGET_GID" {} +
   fi
 done
