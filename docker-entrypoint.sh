@@ -56,6 +56,25 @@ for DIR in "$CACHE_DIR" /userdata; do
   fi
 done
 
+# /restore（WebUI の「パスに復元」の既定の出力先。ホストの ./restore-userdata）も、ディレクトリ自体の所有者を
+# 実行ユーザーに揃える。権限を落とした後は DAC_OVERRIDE がないため、/restore の所有者が実行ユーザーと異なり
+# パーミッションが 755 だと、restic は出力先を作れず「cannot create target directory: mkdir
+# /restore/<タイムスタンプ>: permission denied」でリストアが失敗する。uid 0 で動いている場合も同じ
+# （/userdata が root 所有の古い環境では TARGET_UID=0 になるが、DAC_OVERRIDE がないので他人のディレクトリには
+# 書き込めない）。実例: /userdata が root 所有の環境で、ホスト側で ./restore-userdata をデプロイユーザーに
+# chown した後、「パスに復元」が毎回失敗するようになった。
+# 上のキャッシュ・/userdata と違い、再帰はしない:
+#   - リストアのたびに /restore/<タイムスタンプ> を新しく作るので、書き込めればよいのは /restore 直下だけ。
+#   - 配下には過去にエクスポートしたデータ（100GB を超えることがある）が残っていることがあり、restic が
+#     スナップショットどおりに復元した所有者を起動のたびに書き換えるべきではない。
+# 所有者がすでに一致していれば何もしない（INSTALL.md どおりに作られた環境では常に一致する）。/restore が
+# マウントされていない・読み取り専用などで変更できない場合も、バックアップ機能まで止めないよう警告だけにする。
+RESTORE_DIR=/restore
+if [ -d "$RESTORE_DIR" ] && [ "$(stat -c %u:%g "$RESTORE_DIR")" != "$TARGET_UID:$TARGET_GID" ]; then
+  chown "$TARGET_UID:$TARGET_GID" "$RESTORE_DIR" \
+    || echo "entrypoint: WARN cannot chown $RESTORE_DIR to ${TARGET_UID}:${TARGET_GID}; restore to $RESTORE_DIR may fail with permission denied" >&2
+fi
+
 echo "entrypoint: run as ${TARGET_UID}:${TARGET_GID} (owner of /userdata), docker gid ${DOCKER_GID}"
 # マウントされたファイルの一部（license-agent が書く実行時状態など）は、そのコンテナ内に
 # 焼き込まれた固定 uid が所有者で、デプロイユーザーではなく、パーミッションも 0600 のため、権限を落とした通常の身元では読めず、
