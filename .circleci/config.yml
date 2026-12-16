@@ -4,7 +4,9 @@ version: 2.1
 #   アーキテクチャごとのネイティブビルド（amd64 / arm64 をそれぞれのネイティブマシンで実行し、QEMU エミュレーションは不要）
 #   → digest 単位で push（push-by-digest。-amd64/-arm64 の中間タグは作らない）
 #   → 単一のマルチアーキテクチャタグ（manifest list）に統合
-# CI（ビルド + docker.gbase.ai へのイメージ push）+ CD（main ブランチでイメージ統合後、SSH で上海サーバーへデプロイ）。
+# ブランチごとの動作:
+#   prod —— リリース用。マルチアーキテクチャイメージをビルドして docker.gbase.ai へ push する（デプロイはしない）
+#   dev  —— 開発環境用。SSH で dev サーバーの devbuild を呼び出し、サーバー上でビルドしてデプロイする（push はしない）
 #
 # CircleCI のプロジェクト環境変数に以下の設定が必要:
 #   GBASE_USERNAME / GBASE_PASSWORD —— docker.gbase.ai のログイン認証情報（gptbasesparticle への push 権限が必要）
@@ -110,9 +112,6 @@ jobs:
     parameters:
       repo:
         type: string
-      deploy:
-        type: boolean
-        default: false
     working_directory: /tmp/workspace
     steps:
       - attach_workspace:
@@ -131,52 +130,44 @@ jobs:
               << parameters.repo >>@${AMD_DIGEST} \
               << parameters.repo >>@${ARM_DIGEST}
             docker buildx imagetools inspect << parameters.repo >>:${BASE_TAG}
-      - when:
-          # deploy=true かつ現在のブランチが main の場合のみ CD を実行する
-          condition:
-            and:
-              - << parameters.deploy >>
-              - equal: [ main, << pipeline.git.branch >> ]
-          steps:
-            # CircleCI のプロジェクト設定 → SSH Keys に事前登録した秘密鍵を ssh-agent に読み込む
-            # ONPREM_DEPLOY_SSH_KEY_FINGERPRINT は秘密鍵の登録後に CircleCI が表示する MD5 フィンガープリント
-            - add_ssh_keys:
-                fingerprints:
-                  - "$ONPREM_DEPLOY_SSH_KEY_FINGERPRINT"
-            - run:
-                name: SSH で上海サーバーへデプロイ（backrest イメージを更新して再起動）
-                command: |
-                  # 初回接続時の対話確認を避けるため、サーバーの公開鍵を known_hosts に書き込む
-                  mkdir -p ~/.ssh
-                  ssh-keyscan -H -p "$ONPREM_DEPLOY_SSH_PORT" "$ONPREM_DEPLOY_SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
 
-                  # デプロイには統合後の単一タグ BASE_TAG（マルチアーキテクチャ manifest）を使い、サーバーは自身のアーキテクチャに合うものを自動で pull する
-                  # - ローカルの shell で $BASE_TAG を展開し、リモートコマンドのプレフィックスを組み立てる
-                  # - heredoc は 'REMOTE' のシングルクォート形式にして、スクリプト本体がローカルで再展開されないようにする
-                  # - sed で backrest の image 行を丸ごと置き換える（任意のレジストリプレフィックス・タグ形式に対応）
-                  ssh -p "$ONPREM_DEPLOY_SSH_PORT" "$ONPREM_DEPLOY_SSH_USER@$ONPREM_DEPLOY_SSH_HOST" \
-                    "IMAGE_TAG='$BASE_TAG' bash -s" \<<'REMOTE'
-                  set -euo pipefail
-                  cd gbase_onprem
-                  echo "更新前の backrest イメージ行:"
-                  grep -E '^[[:space:]]*image:[[:space:]]*[^#[:space:]]*backrest:[0-9]' docker-compose.yml || true
-                  sed -i -E "s|^([[:space:]]*)image:[[:space:]]*[^#[:space:]]*backrest:[0-9][^[:space:]]*|\1image: docker.gbase.ai/gptbasesparticle/backrest:${IMAGE_TAG}|" docker-compose.yml
-                  echo "更新後の backrest イメージ行:"
-                  grep -E "^[[:space:]]*image:[[:space:]]*docker\.gbase\.ai/gptbasesparticle/backrest:${IMAGE_TAG}" docker-compose.yml
-                  docker compose down backrest
-                  docker compose up backrest -d
-                  REMOTE
+  # dev サーバーへのデプロイ: イメージのビルドも含めてサーバー上の devbuild に任せる。
+  # サーバー側は読み取り専用 token で GitHub からこのコミットのソースを取得し、本機でビルドして
+  # docker-compose.yml の image 行を差し替える（手順とロールバックはサーバーの ~/dev-build/README.md）。
+  deploy-dev:
+    docker:
+      - image: cimg/base:current
+    resource_class: small
+    steps:
+      # CircleCI のプロジェクト設定 → SSH Keys に事前登録した秘密鍵を ssh-agent に読み込む
+      # ONPREM_DEPLOY_SSH_KEY_FINGERPRINT は秘密鍵の登録後に CircleCI が表示する MD5 フィンガープリント
+      - add_ssh_keys:
+          fingerprints:
+            - "$ONPREM_DEPLOY_SSH_KEY_FINGERPRINT"
+      - run:
+          name: SSH でサーバーの devbuild を呼び出す（このコミットをビルドして backrest を差し替え）
+          # 他の devbuild が実行中の間は最大 30 分、出力なしで順番待ちになる
+          no_output_timeout: 40m
+          command: |
+            # 初回接続時の対話確認を避けるため、サーバーの公開鍵を known_hosts に書き込む
+            mkdir -p ~/.ssh
+            ssh-keyscan -H -p "$ONPREM_DEPLOY_SSH_PORT" "$ONPREM_DEPLOY_SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+            # ブランチ名ではなくコミットを渡す: 後続のマージでブランチが進んでいても、この pipeline のコミットをデプロイする
+            # --yes: 非対話環境では確認プロンプトを出せないため
+            ssh -p "$ONPREM_DEPLOY_SSH_PORT" "$ONPREM_DEPLOY_SSH_USER@$ONPREM_DEPLOY_SSH_HOST" \
+              "DEVBUILD_USER=circleci ~/dev-build/devbuild.sh --backrest '$CIRCLE_SHA1' --yes"
 
 workflows:
   ci:
     jobs:
       - check
-      # main ブランチのみイメージをビルドして push する
+      # prod: イメージをビルドして push する
       - prepare:
           filters:
             branches:
               only:
-                - main
+                - prod
       - docker-build-push-arch:
           name: docker-build-push-amd64
           repo: docker.gbase.ai/gptbasesparticle/backrest
@@ -186,7 +177,7 @@ workflows:
           filters:
             branches:
               only:
-                - main
+                - prod
           requires:
             - check
             - prepare
@@ -199,18 +190,27 @@ workflows:
           filters:
             branches:
               only:
-                - main
+                - prod
           requires:
             - check
             - prepare
       - docker-manifest-merge:
           name: docker-manifest-merge
           repo: docker.gbase.ai/gptbasesparticle/backrest
-          deploy: true
           filters:
             branches:
               only:
-                - main
+                - prod
           requires:
             - docker-build-push-amd64
             - docker-build-push-arm64
+      # dev: サーバー上でビルドしてデプロイする
+      - deploy-dev:
+          name: deploy-backrest-dev
+          serial-group: << pipeline.project.slug >>/onprem-dev-deploy
+          filters:
+            branches:
+              only:
+                - dev
+          requires:
+            - check
