@@ -96,6 +96,17 @@ jobs:
               --metadata-file /tmp/metadata.json \
               .
             DIGEST=$(jq -r '."containerimage.digest"' /tmp/metadata.json)
+            [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+            image="<< parameters.repo >>@$DIGEST"
+            case "<< parameters.arch >>" in
+              amd64) trivy_image=docker.io/aquasec/trivy@sha256:26ba3721f914f1b49ca6cfa81271b6d78a9b82ad10f5c17a6ecff64555fad2a7 ;;
+              arm64) trivy_image=docker.io/aquasec/trivy@sha256:ee3f9c9fc8f6ce814f6ab1a22a7ce7a732acc5a97695b2bf709efef51bf53589 ;;
+              *) exit 2 ;;
+            esac
+            docker pull --platform linux/<< parameters.arch >> "$image"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              "$trivy_image" image --scanners vuln --pkg-types os,library --severity CRITICAL \
+              --exit-code 1 --no-progress "$image"
             echo "このアーキテクチャのイメージ digest: $DIGEST"
             mkdir -p /tmp/workspace/digests
             echo "$DIGEST" > /tmp/workspace/digests/<< parameters.arch >>
