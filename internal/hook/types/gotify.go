@@ -48,7 +48,7 @@ func (gotifyHandler) Execute(ctx context.Context, h *v1.Hook, vars interface{}, 
 		Message:  payload,
 	}
 
-	l.Sugar().Infof("Sending gotify message to %s", g.GetBaseUrl())
+	l.Sugar().Infof("Sending gotify message to %s", hookutil.RedactURL(g.GetBaseUrl()))
 	l.Debug("Sending gotify message", zap.Any("message", message))
 
 	b, err := json.Marshal(message)

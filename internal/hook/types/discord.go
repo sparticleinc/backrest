@@ -26,7 +26,7 @@ func (discordHandler) Execute(ctx context.Context, h *v1.Hook, vars interface{},
 	}
 
 	l := runner.Logger(ctx)
-	l.Sugar().Infof("Sending discord message to %s", h.GetActionDiscord().GetWebhookUrl())
+	l.Sugar().Infof("Sending discord message to %s", hookutil.RedactURL(h.GetActionDiscord().GetWebhookUrl()))
 	l.Debug("Sending discord message", zap.String("payload", payload))
 
 	type Message struct {
@@ -40,7 +40,7 @@ func (discordHandler) Execute(ctx context.Context, h *v1.Hook, vars interface{},
 	requestBytes, _ := json.Marshal(request)
 	body, err := hookutil.PostRequest(h.GetActionDiscord().GetWebhookUrl(), "application/json", bytes.NewReader(requestBytes))
 	if err != nil {
-		return fmt.Errorf("sending discord message to %q: %w", h.GetActionDiscord().GetWebhookUrl(), err)
+		return fmt.Errorf("sending discord message to %q: %w", hookutil.RedactURL(h.GetActionDiscord().GetWebhookUrl()), err)
 	}
 	zap.S().Debug("Discord response", zap.String("body", body))
 	return nil

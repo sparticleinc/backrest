@@ -53,7 +53,8 @@ func (commandHandler) Execute(ctx context.Context, h *v1.Hook, vars interface{},
 	}
 
 	scriptWriter := &ioutil.LinePrefixer{W: writer, Prefix: []byte("[script] ")}
-	fmt.Fprintf(scriptWriter, "%v\n%v\n", shell, command)
+	// Logs are readable from the UI, so only record the shell: the command itself is masked in the config.
+	fmt.Fprintf(scriptWriter, "running command hook with %s\n", shell[0])
 	scriptWriter.Close()
 	outputWriter := &ioutil.LinePrefixer{W: writer, Prefix: []byte("[output] ")}
 	defer outputWriter.Close()

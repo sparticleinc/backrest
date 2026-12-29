@@ -30,11 +30,11 @@ func (slackHandler) Execute(ctx context.Context, cmd *v1.Hook, vars interface{},
 
 	var requestBytes []byte
 	if json.Valid([]byte(payload)) {
-		l.Sugar().Infof("Sending advanced slack message to %s", cmd.GetActionSlack().GetWebhookUrl())
+		l.Sugar().Infof("Sending advanced slack message to %s", hookutil.RedactURL(cmd.GetActionSlack().GetWebhookUrl()))
 		l.Sugar().Debugf("Sending advanced slack message: %s", payload)
 		requestBytes = []byte(payload)
 	} else {
-		l.Sugar().Infof("Sending slack message to %s", cmd.GetActionSlack().GetWebhookUrl())
+		l.Sugar().Infof("Sending slack message to %s", hookutil.RedactURL(cmd.GetActionSlack().GetWebhookUrl()))
 		l.Debug("Sending slack message", zap.String("payload", payload))
 		request := struct {
 			Text string `json:"text"`
@@ -46,7 +46,7 @@ func (slackHandler) Execute(ctx context.Context, cmd *v1.Hook, vars interface{},
 
 	body, err := hookutil.PostRequest(cmd.GetActionSlack().GetWebhookUrl(), "application/json", bytes.NewReader(requestBytes))
 	if err != nil {
-		return fmt.Errorf("sending slack message to %q: %w", cmd.GetActionSlack().GetWebhookUrl(), err)
+		return fmt.Errorf("sending slack message to %q: %w", hookutil.RedactURL(cmd.GetActionSlack().GetWebhookUrl()), err)
 	}
 
 	l.Debug("Slack response", zap.String("body", body))

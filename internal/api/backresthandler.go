@@ -75,7 +75,10 @@ func (s *BackrestHandler) SetConfig(ctx context.Context, req *connect.Request[v1
 		if cfg.Modno != req.Msg.Modno {
 			return nil, errors.New("config modno mismatch, reload and try again")
 		}
-		rehydrated := config.RehydrateNetworkSanitizedConfig(req.Msg, cfg)
+		rehydrated, err := config.RehydrateNetworkSanitizedConfig(req.Msg, cfg)
+		if err != nil {
+			return nil, err
+		}
 		if err := config.ValidateConfig(rehydrated); err != nil {
 			return nil, fmt.Errorf("validation error: %w", err)
 		}
@@ -98,6 +101,15 @@ func (s *BackrestHandler) CheckRepoExists(ctx context.Context, req *connect.Requ
 		return nil, fmt.Errorf("failed to get config: %w", err)
 	}
 
+	// The UI only holds masked credentials for repos that already exist. Repos of connected peers
+	// can also be tested from the UI, so their configs are valid sources too.
+	repos := slices.Clone(c.GetRepos())
+	for _, peer := range s.peerStateManager.GetAll() {
+		repos = append(repos, peer.Config.GetRepos()...)
+	}
+	if req.Msg.Repo, err = config.RehydrateRepo(req.Msg.Repo, repos); err != nil {
+		return nil, err
+	}
 	sanitizeRepoFlags(req.Msg.Repo)
 
 	c = proto.Clone(c).(*v1.Config)
@@ -146,7 +158,11 @@ func (s *BackrestHandler) AddRepo(ctx context.Context, req *connect.Request[v1.A
 		return nil, fmt.Errorf("failed to get config: %w", err)
 	}
 
-	newRepo := req.Msg.Repo
+	// The UI sends back the masked repo when editing. Restore the credentials before anything uses it.
+	newRepo, err := config.RehydrateRepo(req.Msg.Repo, c.GetRepos())
+	if err != nil {
+		return nil, err
+	}
 	sanitizeRepoFlags(newRepo)
 
 	// Deep copy the configuration

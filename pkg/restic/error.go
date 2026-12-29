@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"os/exec"
+	"regexp"
+	"strings"
 )
 
 const outputBufferLimit = 1000
@@ -27,9 +29,29 @@ func (e *CmdError) Is(target error) bool {
 	return ok
 }
 
+// commandArgPattern matches flags whose value is itself a command line, which may embed credentials.
+var commandArgPattern = regexp.MustCompile(`^((?:--password-command|--stdin-from-command|(?:(?:--option|-o)=?)?sftp\.command)=).+`)
+
+// redactedCommand formats a command for logs and errors, which are shown in the UI.
+func redactedCommand(cmd *exec.Cmd) string {
+	parts := []string{cmd.Path}
+	for i, arg := range cmd.Args {
+		if i == 0 {
+			continue
+		}
+		if prev := cmd.Args[i-1]; prev == "--password-command" || prev == "--stdin-from-command" {
+			arg = "[redacted]"
+		} else {
+			arg = commandArgPattern.ReplaceAllString(arg, "${1}[redacted]")
+		}
+		parts = append(parts, arg)
+	}
+	return strings.Join(parts, " ")
+}
+
 // newCmdError creates a new error indicating that running a command failed.
 func newCmdError(cmd *exec.Cmd, err error) *CmdError {
-	shortCmd := cmd.String()
+	shortCmd := redactedCommand(cmd)
 	if len(shortCmd) > 100 {
 		shortCmd = shortCmd[:100] + "..."
 	}

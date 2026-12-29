@@ -364,7 +364,10 @@ func TestRehydrateNetworkSanitizedConfig(t *testing.T) {
 
 	for _, tc := range tcs {
 		t.Run(tc.name, func(t *testing.T) {
-			rehydrated := RehydrateNetworkSanitizedConfig(tc.sanitized, tc.original)
+			rehydrated, err := RehydrateNetworkSanitizedConfig(tc.sanitized, tc.original)
+			if err != nil {
+				t.Fatalf("RehydrateNetworkSanitizedConfig() error = %v", err)
+			}
 			if rehydrated == nil {
 				t.Fatal("Rehydrated config is nil")
 			}

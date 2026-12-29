@@ -101,7 +101,7 @@ func withLogWriterFromContext(ctx context.Context) func(cmd *exec.Cmd, opts *out
 	return func(cmd *exec.Cmd, opts *outputOpts) {
 		logger := LoggerFromContext(ctx)
 		if logger != nil {
-			fmt.Fprintf(logger, "command: %q\n", cmd)
+			fmt.Fprintf(logger, "command: %q\n", redactedCommand(cmd))
 			opts.stdErrWriters = append(opts.stdErrWriters, logger)
 			opts.stdOutWriters = append(opts.stdOutWriters, logger)
 		}
@@ -278,7 +278,7 @@ func runCommandWithProgress[T ProgressEntryValidator](ctx context.Context, r *Re
 
 	// Ensure the command is logged since we're overriding the logger
 	if logger != nil {
-		fmt.Fprintf(logger, "command: %q\n", cmd)
+		fmt.Fprintf(logger, "command: %q\n", redactedCommand(cmd))
 	} else {
 		logger = io.Discard
 	}

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -21,15 +22,21 @@ func SanitizeForNetwork(config *v1.Config) *v1.Config {
 	for _, user := range clone.GetAuth().GetUsers() {
 		if user.GetPassword() != nil {
 			user.Password = &v1.User_PasswordBcrypt{
-				PasswordBcrypt: "********",
+				PasswordBcrypt: userPasswordMask,
 			}
 		}
 	}
 
+	// Mask every other credential / internal command held by the config.
+	_ = visitConfigSecrets(clone, maskSecret)
+
 	return clone
 }
 
-func RehydrateNetworkSanitizedConfig(sanitized *v1.Config, full *v1.Config) *v1.Config {
+// RehydrateNetworkSanitizedConfig restores the values masked by SanitizeForNetwork from the
+// stored config. It returns an error rather than a config if any mask can not be resolved, so
+// that a mask is never written over a real credential.
+func RehydrateNetworkSanitizedConfig(sanitized *v1.Config, full *v1.Config) (*v1.Config, error) {
 	clone := proto.Clone(sanitized).(*v1.Config)
 
 	// Rehydrate the Multihost.Identity field with the full private key
@@ -45,17 +52,27 @@ func RehydrateNetworkSanitizedConfig(sanitized *v1.Config, full *v1.Config) *v1.
 		return strings.Compare(a.GetName(), b.GetName())
 	})
 	for i, user := range sanitizedUsers {
-		if user.GetPasswordBcrypt() == "********" {
+		if user.GetPasswordBcrypt() == userPasswordMask {
 			index := sort.Search(len(fullUsers), func(j int) bool {
 				return fullUsers[j].GetName() >= user.GetName()
 			})
 			if index < len(fullUsers) && fullUsers[index].GetName() == user.GetName() {
 				sanitizedUsers[i] = proto.Clone(fullUsers[index]).(*v1.User)
+			} else {
+				return nil, fmt.Errorf("password of user %q: %w", user.GetName(), ErrUnresolvedMask)
 			}
 		}
 	}
 
-	return clone
+	restore := newSecretRestorer()
+	_ = visitConfigSecrets(full, restore.learn)
+	if err := visitConfigSecrets(clone, restore.restore); err != nil {
+		return nil, err
+	}
+	if err := checkNoMaskLeft(clone); err != nil {
+		return nil, err
+	}
+	return clone, nil
 }
 
 func sanitizePrivateKey(proto *v1.PrivateKey) *v1.PrivateKey {

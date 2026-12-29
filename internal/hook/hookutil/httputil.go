@@ -9,7 +9,7 @@ import (
 func PostRequest(url string, contentType string, body io.Reader) (string, error) {
 	r, err := http.Post(url, contentType, body)
 	if err != nil {
-		return "", fmt.Errorf("send request %v: %w", url, err)
+		return "", fmt.Errorf("send request to %s: %w", RedactURL(url), StripURL(err))
 	}
 	if r.StatusCode == 204 {
 		return "", nil

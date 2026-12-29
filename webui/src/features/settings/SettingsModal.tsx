@@ -334,9 +334,11 @@ export const SettingsModal = () => {
                     token={token}
                     isNew={index >= initialTokenCount}
                     generatedTokenString={
-                      index >= initialTokenCount ? generatedToken : undefined
+                      index >= initialTokenCount &&
+                      index === (config.multihost?.pairingTokens?.length || 0) - 1
+                        ? generatedToken
+                        : undefined
                     }
-                    config={config}
                     onRemove={() => handleRemovePairingToken(index)}
                   />
                 ),
@@ -472,21 +474,17 @@ const PairingTokenItem = ({
   token,
   isNew,
   generatedTokenString,
-  config,
   onRemove,
 }: {
   token: any;
   isNew: boolean;
   generatedTokenString?: string;
-  config: any;
   onRemove: () => void;
 }) => {
   const [showToken, setShowToken] = useState(isNew);
 
-  // Build the full token string: <keyid>:<secret>#<instanceid>
-  const fullTokenString =
-    generatedTokenString ||
-    `${config.multihost?.identity?.keyid || ""}:${token.secret || ""}#${config.instance || ""}`;
+  // トークンは生成直後の 1 回だけ表示する。サーバーが返す設定内の secret はマスク済みで、
+  // そこからトークンを組み立てても使えないため。
 
   const isExpired =
     token.expiresAtUnix > 0n &&
@@ -514,14 +512,16 @@ const PairingTokenItem = ({
           </Text>
         </Stack>
         <Flex gap={1} align="center">
-          <IconButton
-            size="xs"
-            variant="ghost"
-            onClick={() => setShowToken(!showToken)}
-            aria-label={showToken ? m.settings_pairing_hide_token() : m.settings_pairing_show_token()}
-          >
-            {showToken ? <FiEyeOff size={14} /> : <FiEye size={14} />}
-          </IconButton>
+          {generatedTokenString && (
+            <IconButton
+              size="xs"
+              variant="ghost"
+              onClick={() => setShowToken(!showToken)}
+              aria-label={showToken ? m.settings_pairing_hide_token() : m.settings_pairing_show_token()}
+            >
+              {showToken ? <FiEyeOff size={14} /> : <FiEye size={14} />}
+            </IconButton>
+          )}
           <IconButton
             size="xs"
             variant="ghost"
@@ -532,13 +532,13 @@ const PairingTokenItem = ({
           </IconButton>
         </Flex>
       </Flex>
-      {showToken && (
+      {showToken && generatedTokenString && (
         <Flex gap={2} mt={2} width="full">
-          <Input value={fullTokenString} readOnly flex={1} size="sm" />
+          <Input value={generatedTokenString} readOnly flex={1} size="sm" />
           <IconButton
             size="sm"
             variant="outline"
-            onClick={() => navigator.clipboard.writeText(fullTokenString)}
+            onClick={() => navigator.clipboard.writeText(generatedTokenString)}
             aria-label={m.settings_pairing_copy_token()}
           >
             <Copy />

@@ -26,11 +26,11 @@ func (shoutrrrHandler) Execute(ctx context.Context, h *v1.Hook, vars interface{}
 
 	l := runner.Logger(ctx)
 
-	l.Sugar().Infof("Sending shoutrrr message to %s", h.GetActionShoutrrr().GetShoutrrrUrl())
+	l.Sugar().Infof("Sending shoutrrr message to %s", hookutil.RedactURL(h.GetActionShoutrrr().GetShoutrrrUrl()))
 	l.Debug("Sending shoutrrr message", zap.String("payload", payload))
 
 	if err := shoutrrr.Send(h.GetActionShoutrrr().GetShoutrrrUrl(), payload); err != nil {
-		return fmt.Errorf("sending shoutrrr message to %q: %w", h.GetActionShoutrrr().GetShoutrrrUrl(), err)
+		return fmt.Errorf("sending shoutrrr message to %q: %s", hookutil.RedactURL(h.GetActionShoutrrr().GetShoutrrrUrl()), hookutil.ScrubURLSecrets(err.Error(), h.GetActionShoutrrr().GetShoutrrrUrl()))
 	}
 
 	return nil

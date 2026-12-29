@@ -28,12 +28,12 @@ func (healthchecksHandler) Execute(ctx context.Context, cmd *v1.Hook, vars inter
 	}
 
 	l := runner.Logger(ctx)
-	l.Sugar().Infof("Sending healthchecks message to %s", cmd.GetActionHealthchecks().GetWebhookUrl())
+	l.Sugar().Infof("Sending healthchecks message to %s", hookutil.RedactURL(cmd.GetActionHealthchecks().GetWebhookUrl()))
 	l.Debug("Sending healthchecks message", zap.String("payload", payload))
 	baseURL := cmd.GetActionHealthchecks().GetWebhookUrl()
 	u, err := url.Parse(baseURL)
 	if err != nil {
-		return fmt.Errorf("parsing webhook URL: %w", err)
+		return fmt.Errorf("parsing webhook URL: %w", hookutil.StripURL(err))
 	}
 
 	switch {
@@ -49,7 +49,7 @@ func (healthchecksHandler) Execute(ctx context.Context, cmd *v1.Hook, vars inter
 
 	body, err := hookutil.PostRequest(pingUrl, "text/plain", bytes.NewBufferString(payload))
 	if err != nil {
-		return fmt.Errorf("sending healthchecks message to %q: %w", pingUrl, err)
+		return fmt.Errorf("sending healthchecks message to %q: %w", hookutil.RedactURL(pingUrl), err)
 	}
 
 	l.Debug("Healthchecks response", zap.String("body", body))
